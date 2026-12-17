@@ -164,9 +164,18 @@ Requisitos: Docker y Docker Compose.
 git clone https://github.com/eguerrero-panw/idira-oauth2-scope-por-usuario.git
 cd idira-oauth2-scope-por-usuario
 cp env.example .env        # completa los valores de tu tenant (ver tabla)
-docker compose up -d --build
+
+docker compose up -d --build                     # modo directo: solo la API
+docker compose --profile apisix up -d --build    # modo gateway: API + Apache APISIX delante
 open http://localhost:9001
 ```
+
+| Modo | Comando | Servicios | URLs |
+|---|---|---|---|
+| **Directo** | `docker compose up -d --build` | `scope-api` | API y dashboard: `http://localhost:9001` |
+| **Con APISIX** | `docker compose --profile apisix up -d --build` | `scope-api`, `apisix-config`, `apisix` | API: `:9001` · Gateway: `http://localhost:9080` |
+
+Para bajar todo: `docker compose --profile apisix down`.
 
 Sin `.env` el contenedor **igual arranca**: el dashboard funciona y muestra un aviso con las variables que faltan.
 La consola y la API necesitan un tenant real.
@@ -179,6 +188,7 @@ La consola y la API necesitan un tenant real.
 | `IDIRA_ISSUER` | Recomendada | `https://<tenant>.id.cyberark.cloud/<app-id>/` (con `/` final). Vacío = no validar |
 | `IDIRA_AUDIENCE` | Recomendada | GUID del claim `aud` de un token real. Vacío = no validar |
 | `IDIRA_JWKS_URL` | No | Por defecto `{tenant}/OAuth2/Keys/{appId}` |
+| `APISIX_PORT` | No | Puerto publicado de APISIX (por defecto `9080`) |
 | `PORT` / `REDIRECT_URI` | No | `9001` / `http://localhost:9001/callback`. Si cambias el puerto, actualiza ambos y el *Allowed Redirect* en Idira |
 | `FLASK_SECRET_KEY` | Sí, fuera de pruebas | Valor aleatorio |
 | `TEST_ACCOUNTS` | No | Cuentas para `test_service_accounts.py`, separadas por coma |
@@ -201,7 +211,7 @@ Para usar otros nombres sin tocar el repo, crea `config/endpoints.local.json` co
 |---|---|
 | `http://localhost:9001/` | Dashboard: arquitectura, flujo, script, resultados y recomendaciones |
 | `http://localhost:9001/api-gateway` | Integración con terceros: Apache APISIX + plugin `idira-allowed-scopes` |
-| `http://localhost:9001/consola` | Consola de pruebas (Auth Code + PKCE, Client Credentials, pegar token) |
+| `http://localhost:9001/consola` | Consola de pruebas (Auth Code + PKCE, Client Credentials, pegar token) con destino **Directo** o **A través de APISIX** |
 | `http://localhost:9001/health` | Estado y configuración |
 
 ### 4.4 Modos de política
@@ -235,8 +245,11 @@ comparado con lo esperado: `200` en el propio endpoint y `403` en los demás.
 ### 5.2 Usuario final (Authorization Code + PKCE)
 
 1. Abre `http://localhost:9001/consola` en una ventana de incógnito.
-2. Pulsa **Iniciar sesión en Idira** y autentícate con un usuario que tenga uno de los roles.
-3. La consola muestra la decisión por endpoint y los claims validados.
+2. Elige el **destino de las pruebas**:
+   - **Directo a la API**: la API valida el JWT y `allowed_scopes`.
+   - **A través de Apache APISIX**: la consola llama de verdad a cada ruta del gateway y muestra el código HTTP y la **capa** que respondió (`APISIX` o `API`). Requiere el perfil `apisix`.
+3. Pulsa **Iniciar sesión en Idira** y autentícate con un usuario que tenga uno de los roles.
+4. La consola muestra la decisión por endpoint y los claims validados. El token siempre lo emite Idira, en ambos modos.
 
 ### 5.3 Con curl
 
@@ -339,16 +352,18 @@ Ruta de ejemplo (Admin API):
 
 ### 9.2 Probar APISIX localmente
 
-`docker-compose.apisix.yml` agrega APISIX 3.11 (standalone) delante de la API. Las rutas se generan desde `.env` y
-`config/endpoints*.json` dentro de un volumen de Docker.
+El perfil `apisix` del `docker-compose.yml` agrega APISIX 3.11 (standalone) delante de la API. Las rutas se generan
+desde `.env` y `config/endpoints*.json` dentro de un volumen de Docker.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.apisix.yml up -d --build
+docker compose --profile apisix up -d --build
 # Gateway: http://localhost:9080   ·   API directa: http://localhost:9001
 
 # Matriz de pruebas a través del gateway
 docker compose exec -e TEST_PW='<password>' -e TEST_API_BASE=http://apisix:9080 scope-api python test_service_accounts.py
 ```
+
+También puedes usar la consola (`/consola`) con el destino **A través de Apache APISIX**, por ejemplo para probar usuarios finales en el navegador.
 
 La salida indica qué capa decidió cada caso: `[APISIX]` para los rechazos del gateway y `[API]` para lo que llegó al backend.
 
@@ -365,8 +380,7 @@ Resultados verificados con tokens reales (APISIX 3.11):
 ## 10. Estructura del repositorio
 
 ```
-├── docker-compose.yml
-├── docker-compose.apisix.yml   # escenario opcional con Apache APISIX delante de la API
+├── docker-compose.yml          # modo directo; perfil "apisix" agrega Apache APISIX delante de la API
 ├── env.example                 # plantilla de .env
 ├── gateway/
 │   ├── render_apisix.py        # genera config.yaml y apisix.yaml de APISIX

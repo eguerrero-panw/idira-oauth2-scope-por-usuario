@@ -1,3 +1,8 @@
+# Modos de ejecución:
+#   Directo (solo la API):        docker compose up -d --build
+#   Con Apache APISIX delante:    docker compose --profile apisix up -d --build
+#
+# API directa: http://localhost:${PORT:-9001}   ·   Gateway APISIX: http://localhost:${APISIX_PORT:-9080}
 services:
   scope-api:
     build: ./app
@@ -8,6 +13,48 @@ services:
         required: false   # sin .env el dashboard arranca y avisa qué falta configurar
     environment:
       POLICY_FILE: /config/${POLICY:-policy.idira.json}
+      APISIX_URL: http://apisix:9080
+      APISIX_PUBLIC_URL: http://localhost:${APISIX_PORT:-9080}
+      API_PUBLIC_URL: http://localhost:${PORT:-9001}
     volumes:
       - ./config:/config:ro
     restart: unless-stopped
+
+  # ---------------------------------------------------------------- perfil "apisix"
+  # Genera config.yaml y apisix.yaml de APISIX desde .env y config/endpoints*.json
+  apisix-config:
+    profiles: ["apisix"]
+    build: ./app
+    command: ["python", "/gateway/render_apisix.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OUT_DIR: /out
+    volumes:
+      - ./gateway:/gateway:ro
+      - ./config:/config:ro
+      - apisix-gen:/out
+    restart: "no"
+
+  # Apache APISIX standalone con openid-connect + plugin idira-allowed-scopes
+  apisix:
+    profiles: ["apisix"]
+    image: apache/apisix:3.11.0-debian
+    depends_on:
+      apisix-config:
+        condition: service_completed_successfully
+      scope-api:
+        condition: service_started
+    environment:
+      APISIX_STAND_ALONE: "true"
+    entrypoint: ["/bin/sh", "-c", "cp /gen/config.yaml /gen/apisix.yaml /usr/local/apisix/conf/ && exec /docker-entrypoint.sh docker-start"]
+    volumes:
+      - apisix-gen:/gen:ro
+      - ./gateway/plugins:/opt/idira:ro      # plugin idira-allowed-scopes
+    ports:
+      - "${APISIX_PORT:-9080}:9080"
+    restart: unless-stopped
+
+volumes:
+  apisix-gen:

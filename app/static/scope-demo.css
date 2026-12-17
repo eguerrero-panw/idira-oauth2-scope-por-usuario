@@ -54,3 +54,14 @@ pre.code { margin: 0; background: #01030d; border: 1px solid #1f2937; border-rad
 }
 
 .step small b { display: inline; font-size: inherit; margin: 0; }
+
+/* ---------- Consola: selector de destino ---------- */
+.mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.mode-switch label { display: flex; flex-direction: column; gap: 4px; cursor: pointer; padding: 12px 14px 12px 40px; position: relative;
+  border: 1px solid #374151; border-radius: var(--radius); background: rgba(0, 0, 0, .25); text-transform: none; letter-spacing: 0;
+  font: 400 14px var(--font); color: var(--text-2); }
+.mode-switch label b { color: #fff; font-size: 14.5px; }
+.mode-switch label small { font-size: 12.5px; color: var(--muted); }
+.mode-switch label.on { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(38, 91, 255, .45); background: rgba(38, 91, 255, .1); }
+.mode-switch input { position: absolute; left: 14px; top: 15px; accent-color: var(--blue); }
+@media (max-width: 1000px) { .mode-switch { grid-template-columns: 1fr; } }

@@ -11,6 +11,21 @@
   <span>Endpoints <code>{{ endpoints_file }}</code></span>
 </div>
 
+<form class="card form-card" method="post" action="{{ url_for('consola_modo') }}" style="margin-bottom:22px">
+  <h3>Destino de las pruebas</h3>
+  <p>El token siempre lo emite Idira. Elige dónde se aplica la autorización al probar los endpoints.</p>
+  <div class="mode-switch">
+    <label class="{{ 'on' if modo == 'directo' }}"><input type="radio" name="modo" value="directo" {{ 'checked' if modo == 'directo' }} onchange="this.form.submit()">
+      <b>Directo a la API</b><small>La API valida el JWT y <code>allowed_scopes</code> (puerto 9001)</small></label>
+    <label class="{{ 'on' if modo == 'apisix' }}"><input type="radio" name="modo" value="apisix" {{ 'checked' if modo == 'apisix' }} onchange="this.form.submit()">
+      <b>A través de Apache APISIX</b><small>Llamadas HTTP reales al gateway: <code>openid-connect</code> + <code>idira-allowed-scopes</code> (puerto 9080)</small></label>
+  </div>
+  {% if modo == 'apisix' and not apisix_up %}
+  <div class="note warn" style="margin:14px 0 0">APISIX no responde en <code>{{ apisix_url }}</code>. Levántalo con
+    <code>docker compose --profile apisix up -d --build</code>.</div>
+  {% endif %}
+</form>
+
 <div class="console-grid">
   <form class="card form-card" method="post" action="{{ url_for('login') }}">
     <h3>Authorization Code + PKCE</h3>
@@ -39,8 +54,29 @@
 {% endif %}
 
 {% if token %}
+{% if modo == 'apisix' %}
 <div class="accent-line"></div>
-<h2>Decisión de la API por endpoint</h2>
+<h2>Resultado a través de Apache APISIX</h2>
+<p class="lead">Llamadas reales a <code>{{ apisix_url }}</code>. La columna <b>Capa</b> indica si respondió el gateway o si la petición llegó a la API.</p>
+{% if gw_error %}
+  <div class="alert"><h4>APISIX no disponible</h4>{{ gw_error }}</div>
+{% else %}
+  <table class="endpoints compact">
+    <tr><th>Endpoint</th><th>Scope requerido</th><th>HTTP</th><th>Capa</th><th>Motivo</th></tr>
+    {% for r in gw_rows %}
+    <tr>
+      <td><code>{{ r.path }}</code></td><td><code>{{ r.scope }}</code></td>
+      <td><span class="res {{ 'ok' if r.ok else 'no' }}">{{ r.status }}</span></td>
+      <td><span class="tag">{{ r.layer }}</span></td>
+      <td>{{ r.reason }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+{% endif %}
+{% endif %}
+
+<div class="accent-line"></div>
+<h2>{{ 'Referencia: decisión de la API (sin gateway)' if modo == 'apisix' else 'Decisión de la API por endpoint' }}</h2>
 {% if error %}
   <div class="alert"><h4>Token rechazado (401)</h4>{{ error }}</div>
   {% set raw = token | unverified %}
@@ -62,7 +98,7 @@
 {% endif %}
 <div class="accent-line"></div>
 <h2>Probar con curl</h2>
-<pre class="code">curl -i -H "Authorization: Bearer {{ token }}" http://localhost:9001{{ first_path }}</pre>
+<pre class="code">curl -i -H "Authorization: Bearer {{ token }}" {{ curl_base }}{{ first_path }}</pre>
 <form method="post" action="{{ url_for('logout') }}"><button class="btn ghost" style="margin-top:14px">Borrar token</button></form>
 {% endif %}
 {% endblock %}

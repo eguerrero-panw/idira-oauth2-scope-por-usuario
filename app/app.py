@@ -22,6 +22,10 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 CONFIG_DIR = os.environ.get("CONFIG_DIR", "/config")
 REDIRECT_URI = os.environ.get("REDIRECT_URI", "http://localhost:9001/callback")
+# APISIX (docker compose --profile apisix): URL interna para la consola y URL publicada para el ejemplo curl
+APISIX_URL = os.environ.get("APISIX_URL", "http://apisix:9080").rstrip("/")
+APISIX_PUBLIC_URL = os.environ.get("APISIX_PUBLIC_URL", "http://localhost:9080").rstrip("/")
+API_PUBLIC_URL = os.environ.get("API_PUBLIC_URL", "http://localhost:9001").rstrip("/")
 AUTHORIZE_URL = f"{TENANT_URL}/OAuth2/Authorize/{APP_ID}"
 TOKEN_URL = f"{TENANT_URL}/OAuth2/Token/{APP_ID}"
 
@@ -120,12 +124,54 @@ def _decision_table(token):
     return claims, None, rows
 
 
+def _apisix_available():
+    try:
+        requests.get(APISIX_URL + "/", timeout=2)
+        return True
+    except requests.RequestException:
+        return False
+
+
+def _apisix_table(token):
+    """Llama de verdad a cada ruta a través de APISIX y reporta qué capa respondió."""
+    rows = []
+    for path, scope in PROTECTED.items():
+        try:
+            r = requests.get(APISIX_URL + path, headers={"Authorization": f"Bearer {token}"}, timeout=15)
+        except requests.RequestException as e:
+            return f"No se pudo conectar con APISIX en {APISIX_URL}: {e.__class__.__name__}. Levántalo con: docker compose --profile apisix up -d", []
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        if r.status_code == 200:
+            layer, reason = "API", body.get("decision") or "Respuesta del backend"
+        elif body.get("gateway") == "apisix":
+            layer, reason = "APISIX", body.get("detail") or body.get("error")
+        elif r.status_code == 401 and not body:
+            layer, reason = "APISIX", "openid-connect rechazó el token (firma, emisor o vigencia)"
+        else:
+            layer, reason = "API", body.get("detail") or body.get("error") or r.text[:120]
+        rows.append({"path": path, "scope": scope, "status": r.status_code, "ok": r.status_code == 200,
+                     "layer": layer, "reason": reason})
+    return None, rows
+
+
+@app.post("/consola/modo")
+def consola_modo():
+    session["modo"] = "apisix" if request.form.get("modo") == "apisix" else "directo"
+    return redirect(url_for("consola"))
+
+
 @app.get("/consola")
 def consola():
     token = session.get("access_token")
-    claims, error, rows = (None, None, [])
+    modo = session.get("modo", "directo")
+    claims, error, rows, gw_error, gw_rows = (None, None, [], None, [])
     if token:
         claims, error, rows = _decision_table(token)
+        if modo == "apisix":
+            gw_error, gw_rows = _apisix_table(token)
     return render_template(
         "consola.html",
         active="consola",
@@ -142,6 +188,12 @@ def consola():
         app_id=APP_ID,
         redirect_uri=REDIRECT_URI,
         first_path=next(iter(PROTECTED)),
+        modo=modo,
+        gw_rows=gw_rows,
+        gw_error=gw_error,
+        apisix_up=_apisix_available() if modo == "apisix" else None,
+        apisix_url=APISIX_URL,
+        curl_base=APISIX_PUBLIC_URL if modo == "apisix" else API_PUBLIC_URL,
     )
 
 
