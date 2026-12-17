@@ -27,7 +27,8 @@
 <div class="accent-line"></div>
 <h2 id="arquitectura">Arquitectura</h2>
 <p class="lead">Tres piezas: <b>Idira</b> emite y enriquece el token, el <b>cliente</b> (usuario final o cuenta de servicio) lo obtiene,
-y la <b>API</b> valida la firma y aplica <code>allowed_scopes</code>. No hay gateway ni middleware adicional.</p>
+y la <b>API</b> valida la firma y aplica <code>allowed_scopes</code>. Para integrar terceros, la misma validación puede hacerla
+<a href="{{ url_for('api_gateway') }}">Apache APISIX</a> delante de las APIs.</p>
 
 <div class="arch">
   <div class="zone client">
@@ -154,20 +155,6 @@ y la restricción vino de <code>allowed_scopes</code>.</p>
     <td colspan="{{ endpoints|length }}"><span class="res na">sin token</span> <small>Idira: <code>access_denied · user not allowed access to app</code></small></td></tr>
 </table>
 
-<div class="accent-line"></div>
-<h2>Hallazgos del tenant real</h2>
-<p class="lead">Comportamientos observados que no están documentados o que cuesta encontrar.</p>
-<div class="findings">
-  <div class="finding"><b><code>iss</code> = <code>{tenant}/{appId}/</code></b><small>No coincide con el campo Issuer de General Usage: Idira agrega el App ID y una barra final.</small></div>
-  <div class="finding"><b><code>aud</code> = GUID de la app</b><small>Con Audience vacío, Idira pone un GUID propio de la aplicación. Conviene validarlo.</small></div>
-  <div class="finding bad"><b><code>setClaim('scope', …)</code> no está permitido</b><small>Lanza <code>OAuthException</code> y no se emite el token. Por eso se usa el claim propio <code>allowed_scopes</code>.</small></div>
-  <div class="finding ok"><b><code>LoginUser.RoleNames</code> funciona en ambos flujos</b><small>Devuelve los roles en Client Credentials (de la cuenta de servicio) y en Auth Code (del usuario, incluidos usuarios de AD).</small></div>
-  <div class="finding"><b><code>auth mode not allowed (public client)</code></b><small>Falta habilitar el método (Auth Code o Client Creds) en Tokens o el Client ID Type no es Confidential.</small></div>
-  <div class="finding"><b><code>code_challenge … required</code></b><small>Con <i>Enforce PKCE</i> activo, el cliente debe enviar PKCE (S256) aunque sea confidencial.</small></div>
-  <div class="finding"><b><code>invalid redirect</code></b><small>El <code>redirect_uri</code> debe coincidir exactamente con un Allowed Redirect (esquema, puerto y ruta).</small></div>
-  <div class="finding"><b>Una excepción en el script bloquea la emisión</b><small>Se podría usar <code>throw</code> para no emitir tokens con scopes no permitidos. No está documentado ni soportado: validarlo con Soporte.</small></div>
-</div>
-
 <!-- ================================================================ RECOMENDACIONES -->
 <div class="accent-line"></div>
 <h2 id="recomendaciones">Recomendaciones para cualquier aplicación</h2>
@@ -189,7 +176,7 @@ y la restricción vino de <code>allowed_scopes</code>.</p>
     <ul>
       <li>JWT RS256 con JWKS; validar <code>iss</code>, <code>aud</code> y <code>exp</code>.</li>
       <li>Autorizar con <code>allowed_scopes</code>, no con <code>scope</code>.</li>
-      <li>Si la API está expuesta solo por un gateway que valida JWT, la misma regla se puede aplicar en él.</li>
+      <li>Con Apache APISIX, la regla se aplica en el gateway con <code>openid-connect</code> + <code>idira-allowed-scopes</code> (<a href="{{ url_for('api_gateway') }}">ver Gateway APISIX</a>).</li>
     </ul></div>
   <div class="card"><h3>4 · Elegir el flujo correcto<small>Clientes</small></h3>
     <ul>

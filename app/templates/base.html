@@ -22,7 +22,7 @@
     {% else %}
     <a href="{{ url_for('dashboard') }}">Dashboard</a>
     {% endif %}
-    <a href="{{ url_for('api_gateway') }}" class="{{ 'active' if active == 'api_gateway' else '' }}">Opciones de gateway</a>
+    <a href="{{ url_for('api_gateway') }}" class="{{ 'active' if active == 'api_gateway' else '' }}">Gateway APISIX</a>
     <a href="{{ url_for('consola') }}" class="{{ 'active' if active == 'consola' else '' }}">Consola de pruebas</a>
     <a href="{{ url_for('health') }}">Health</a>
   </nav>

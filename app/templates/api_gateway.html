@@ -1,101 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Opciones de gateway{% endblock %}
-{% block heading %}Integración con terceros: dos opciones de gateway{% endblock %}
-{% block subheading %}El patrón verificado (roles de Idira → allowed_scopes) se puede aplicar en el Idira API Gateway o en Apache APISIX. Esta página compara ambas arquitecturas.{% endblock %}
+{% block title %}Gateway APISIX{% endblock %}
+{% block heading %}Integración con terceros: Apache APISIX{% endblock %}
+{% block subheading %}El patrón verificado (roles de Idira → allowed_scopes) aplicado en Apache APISIX: el gateway valida el token y exige el scope de cada ruta, sin cambios en las APIs.{% endblock %}
 {% block content %}
-{% set e1 = endpoints[0] %}{% set e2 = endpoints[1] %}{% set e3 = endpoints[2] %}
+{% set e1 = endpoints[0] %}
 
 <div class="kpis">
-  <div class="kpi" style="border-left-color:var(--muted)"><b>Opción A</b><span>Idira API Gateway · <span class="badge warn">early access</span> · diseño no probado</span></div>
-  <div class="kpi" style="border-left-color:var(--green)"><b>Opción B</b><span>Apache APISIX + plugin <code>idira-allowed-scopes</code> · <span class="badge ok">verificado 9/9</span></span></div>
-  <div class="kpi"><b>Igual en ambas</b><span>Idira calcula <code>allowed_scopes</code> con roles y el script Advanced</span></div>
-  <div class="kpi"><b>Diferencia</b><span>Quién valida el JWT y <code>allowed_scopes</code>: la API (A) o el gateway (B)</span></div>
+  <div class="kpi" style="border-left-color:var(--green)"><b>9 / 9</b><span>casos OK con tokens reales a través de APISIX 3.11</span></div>
+  <div class="kpi"><b>2 plugins</b><span><code>openid-connect</code> (oficial) + <code>idira-allowed-scopes</code> (propio)</span></div>
+  <div class="kpi"><b>0</b><span>cambios en las APIs: solo reciben tráfico autorizado</span></div>
+  <div class="kpi"><b>Idira</b><span>sigue siendo la fuente de verdad: roles + script Advanced</span></div>
 </div>
 
-<!-- ================================================================ COMPARATIVA -->
+<div class="answer"><h4>Idea central</h4><dl>
+  <dt>¿Qué hace Idira?</dt>
+  <dd>Emite el token y, con el script Advanced, agrega <code>allowed_scopes</code> según los roles del usuario o de la cuenta de servicio.</dd>
+  <dt>¿Qué hace APISIX?</dt>
+  <dd><code>openid-connect</code> valida firma, emisor y vigencia con el discovery de la app en Idira. <code>idira-allowed-scopes</code> exige el scope
+  de la ruta en <code>allowed_scopes</code>: si no está, responde <b>403</b> y la petición no llega a la API.</dd>
+  <dt>¿Qué cambia en las APIs?</dt>
+  <dd>Nada. Solo deben aceptar tráfico proveniente de APISIX.</dd>
+</dl></div>
+
+<!-- ================================================================ ARQUITECTURA -->
 <div class="accent-line"></div>
-<h2 id="comparativa">Comparativa</h2>
-<p class="lead">Ambas opciones usan la misma configuración en Idira (roles, Permissions y script Advanced). Cambia en qué capa se aplica la autorización.</p>
-<table class="endpoints compact">
-  <tr><th>Criterio</th><th>A · Idira API Gateway</th><th>B · Apache APISIX + plugin</th></tr>
-  <tr><td>Estado</td><td><span class="badge warn">early access</span> se habilita con Soporte</td><td><span class="badge ok">GA</span> open source (Apache 2.0), operado por la organización</td></tr>
-  <tr><td>Validación del JWT (firma, iss, exp)</td><td><span class="res no">no</span> <small>reenvía el Bearer; lo valida la API</small></td><td><span class="res ok">sí</span> <small><code>openid-connect</code> con el discovery de Idira</small></td></tr>
-  <tr><td>Exige <code>allowed_scopes</code> por ruta</td><td><span class="res no">no</span> <small>lo hace la API</small></td><td><span class="res ok">sí</span> <small>plugin <code>idira-allowed-scopes</code></small></td></tr>
-  <tr><td>Cambios en las APIs</td><td>Cada API debe validar JWT y <code>allowed_scopes</code></td><td>Ninguno: el gateway bloquea antes de llegar</td></tr>
-  <tr><td>Control por sistema consumidor</td><td>API key por sistema + regex de rutas + IP range</td><td>Cuenta de servicio de Idira por tercero (rol); opcional <code>ip-restriction</code> y <code>limit-count</code></td></tr>
-  <tr><td>Usuarios finales (navegador)</td><td><span class="res no">no</span> <small>la API key quedaría expuesta</small></td><td><span class="res ok">sí</span> <small>Bearer de Auth Code + PKCE</small></td></tr>
-  <tr><td>Exponer API on-premises sin abrir puertos</td><td><span class="res ok">sí</span> <small>túnel saliente del Identity Connector</small></td><td><span class="res na">depende</span> <small>APISIX debe publicarse (DMZ, LB, WAF)</small></td></tr>
-  <tr><td>Operación</td><td>SaaS administrado por Idira; cambios tardan ≥15 min</td><td>La opera la organización; cambios inmediatos; observabilidad, rate limiting, plugins</td></tr>
-  <tr><td>Código propio</td><td>Validación en cada API</td><td>Un plugin Lua (~150 líneas) versionado y reutilizable</td></tr>
-</table>
-
-<!-- ================================================================ OPCIÓN A -->
-<div class="accent-line"></div>
-<div class="case-head" id="opcion-a"><span class="ring">A</span><h2>Idira API Gateway <span class="badge warn">diseño · no probado</span></h2></div>
-<p class="lead">El gateway de Idira publica la API on-premises a través del Identity Connector y controla <b>qué sistema</b> llama a <b>qué rutas</b>
-y <b>desde dónde</b>. No valida el JWT: la autorización por <code>allowed_scopes</code> queda en la API.</p>
-
-<div class="arch stack">
-  <div class="zone client">
-    <div class="zone-title">Tercero · sistema consumidor</div>
-    <div class="zone-row">
-      <div class="node"><span class="node-tag">M2M</span><b>Sistema A</b>
-        <small>Cuenta de servicio con rol <code>{{ e1.role }}</code> · API key A</small></div>
-      <div class="link"><span>① Client Credentials</span><i></i><span>HTTPS 443</span></div>
-      <div class="node"><span class="node-tag">Idira · OAuth2 Server</span><b>Emite el token</b>
-        <small>JWT con <code>allowed_scopes={{ e1.scope }}</code></small></div>
-    </div>
-  </div>
-  <div class="link vtunnel"><span>② <code>X-CYBR-ACCESS-TOKEN</code> + <code>Authorization: Bearer</code></span><i></i><span>HTTPS 443</span></div>
-  <div class="zone saas">
-    <div class="zone-title">Idira Identity · SaaS</div>
-    <div class="zone-row">
-      <div class="node hl"><span class="node-tag">early access</span><b>Idira API Gateway</b>
-        <ul><li>③ API key</li><li>IP de origen</li><li>Ruta contra regex de la key</li></ul></div>
-      <div class="link"><span>reenvía</span><i></i><span>Bearer sin validar</span></div>
-      <div class="node"><span class="node-tag">Por API key</span><b>Rutas permitidas</b>
-        <small>Key A → <code>{{ e1.path }}.*</code><br>Key B → <code>{{ e2.path }}.*</code><br>Key C → <code>{{ e3.path }}.*</code></small></div>
-    </div>
-  </div>
-  <div class="link vtunnel"><span>④ Túnel saliente HTTPS 443</span><i></i><span>Identity Connector · sin puertos de entrada</span></div>
-  <div class="zone api">
-    <div class="zone-title">Red de la organización · on-premises</div>
-    <div class="zone-row">
-      <div class="node"><span class="node-tag">Conectividad</span><b>Identity Connector</b><small>Reenvía a la URL interna</small></div>
-      <div class="link"><span>HTTPS</span><i></i><span>red interna</span></div>
-      <div class="node hl"><span class="node-tag">Cada API</span><b>API del negocio</b>
-        <ul><li>⑤ Valida firma JWT, <code>iss</code>, <code>aud</code></li><li>Exige scope ∈ <code>allowed_scopes</code> → 200 / 403</li></ul></div>
-    </div>
-  </div>
-</div>
-
-<table class="endpoints compact" style="margin-top:22px">
-  <tr><th>Petición (Sistema A, key A con regex <code>{{ e1.path }}.*</code>)</th><th>Gateway</th><th>API</th><th>Resultado esperado</th></tr>
-  <tr><td>Ruta en regex · token con <code>{{ e1.scope }}</code></td><td><span class="res ok">pasa</span></td><td><span class="res ok">200</span></td><td>Permitido</td></tr>
-  <tr><td>Ruta fuera del regex, IP no permitida o key inválida</td><td><span class="res no">rechaza</span></td><td><span class="res na">no llega</span></td><td>Bloqueado por el gateway</td></tr>
-  <tr><td>Ruta en regex · token de una cuenta con otro rol</td><td><span class="res ok">pasa</span></td><td><span class="res no">403</span></td><td>Bloqueado por la API</td></tr>
-  <tr><td>Ruta en regex · token inválido o vencido</td><td><span class="res ok">pasa</span></td><td><span class="res no">401</span></td><td>Bloqueado por la API</td></tr>
-</table>
-
-<div class="options">
-  <div class="card"><h3>Pros</h3><ul>
-    <li>Publica APIs on-premises <b>sin abrir puertos de entrada</b>.</li>
-    <li>Servicio administrado por Idira, sin infraestructura adicional.</li>
-    <li>Segunda capa por sistema: un token filtrado no sirve sin la API key y una IP permitida.</li>
-  </ul></div>
-  <div class="card"><h3>Contras</h3><ul>
-    <li><span class="badge warn">early access</span>: requiere habilitación y puede cambiar.</li>
-    <li>No valida el JWT: <b>cada API</b> debe implementar la validación de <code>allowed_scopes</code>.</li>
-    <li>Solo máquina a máquina; granularidad por sistema, no por usuario.</li>
-    <li>Cambios de configuración tardan al menos 15 minutos.</li>
-  </ul></div>
-</div>
-
-<!-- ================================================================ OPCIÓN B -->
-<div class="accent-line"></div>
-<div class="case-head" id="opcion-b"><span class="ring">B</span><h2>Apache APISIX + plugin idira-allowed-scopes <span class="badge ok">verificado</span></h2></div>
-<p class="lead">APISIX valida el token contra el discovery de la app en Idira y el plugin <code>idira-allowed-scopes</code> exige el scope de cada ruta
-en <code>allowed_scopes</code>. Las APIs solo reciben tráfico autorizado y no necesitan cambios.</p>
+<h2 id="arquitectura">Arquitectura</h2>
+<p class="lead">Terceros (máquina a máquina) y usuarios finales obtienen el token de Idira y llaman a APISIX. El gateway aplica la autorización
+y reenvía al backend solo las peticiones permitidas.</p>
 
 <div class="arch">
   <div class="zone client">
@@ -107,7 +38,7 @@ en <code>allowed_scopes</code>. Las APIs solo reciben tráfico autorizado y no n
   </div>
   <div class="link"><span>① token de<br>Idira</span><i></i><span>② Bearer</span></div>
   <div class="zone saas" style="flex:1.8">
-    <div class="zone-title">Apache APISIX · gateway de la organización</div>
+    <div class="zone-title">Apache APISIX · gateway</div>
     <div class="zone-row col">
       <div class="node hl"><span class="node-tag">Plugin oficial · prioridad 2599</span><b>openid-connect</b>
         <ul><li><code>bearer_only</code> + <code>use_jwks</code></li><li>Firma RS256, <code>exp</code>, <code>iss</code> vía discovery</li><li>Inválido → <b>401</b></li></ul></div>
@@ -127,7 +58,26 @@ en <code>allowed_scopes</code>. Las APIs solo reciben tráfico autorizado y no n
   </div>
 </div>
 
-<h3 style="margin:30px 0 10px;font-weight:400;font-size:20px">Resultados verificados (tokens reales a través de APISIX 3.11)</h3>
+<!-- ================================================================ FLUJO -->
+<div class="accent-line"></div>
+<h2 id="flujo">Flujo de una petición</h2>
+<div class="steps" style="grid-template-columns: repeat(5, minmax(0, 1fr));">
+  <div class="step"><span class="ring">1</span><div><b>Token</b>
+    <small>El tercero o usuario obtiene el token de Idira con <code>allowed_scopes</code> según sus roles.</small></div></div>
+  <div class="step"><span class="ring">2</span><div><b>Llamada</b>
+    <small>Envía <code>Authorization: Bearer</code> a la ruta publicada en APISIX.</small></div></div>
+  <div class="step"><span class="ring">3</span><div><b>openid-connect</b>
+    <small>Valida firma, <code>iss</code> y <code>exp</code>. Token inválido o falsificado → <b>401</b>.</small></div></div>
+  <div class="step"><span class="ring">4</span><div><b>idira-allowed-scopes</b>
+    <small>Scope de la ruta en <code>allowed_scopes</code>. Si no está → <b>403</b>.</small></div></div>
+  <div class="step"><span class="ring">5</span><div><b>Backend</b>
+    <small>Recibe solo peticiones autorizadas, con el usuario en <code>X-Idira-User</code>.</small></div></div>
+</div>
+
+<!-- ================================================================ RESULTADOS -->
+<div class="accent-line"></div>
+<h2 id="resultados">Resultados verificados</h2>
+<p class="lead">Tokens reales de Idira a través de APISIX 3.11. Cada cuenta de servicio pidió todos los scopes y tiene un solo rol.</p>
 <table class="endpoints compact matrix">
   <tr><th>Cuenta de servicio</th><th>allowed_scopes</th>{% for e in endpoints %}<th><code>{{ e.path }}</code></th>{% endfor %}</tr>
   {% for ep in endpoints %}
@@ -139,7 +89,10 @@ en <code>allowed_scopes</code>. Las APIs solo reciben tráfico autorizado y no n
   <tr><td>Sin token</td><td>—</td><td colspan="{{ endpoints|length }}"><span class="res no">401 · APISIX</span></td></tr>
 </table>
 
-<div class="script-cols" style="margin-top:22px">
+<!-- ================================================================ CONFIGURACIÓN -->
+<div class="accent-line"></div>
+<h2 id="configuracion">Configuración</h2>
+<div class="script-cols">
 <div class="example">
   <header><code>Ruta en APISIX (Admin API)</code><b>JSON</b></header>
 <pre>{
@@ -182,33 +135,31 @@ apisix reload</pre>
 </div>
 </div>
 
+<table class="endpoints compact" style="margin-top:22px">
+  <tr><th>Respuesta</th><th>HTTP</th><th>Capa</th></tr>
+  <tr><td>Firma inválida, token vencido o emisor distinto</td><td><span class="res no">401</span></td><td><code>openid-connect</code></td></tr>
+  <tr><td>Sin token / token no JWT / <code>aud</code> distinto</td><td><span class="res no">401</span></td><td><code>idira-allowed-scopes</code></td></tr>
+  <tr><td>Scope de la ruta ausente en <code>allowed_scopes</code></td><td><span class="res no">403</span></td><td><code>idira-allowed-scopes</code> · <code>WWW-Authenticate: Bearer error="insufficient_scope"</code></td></tr>
+  <tr><td>Ruta sin <code>openid-connect</code> (mala configuración)</td><td><span class="res no">500</span></td><td><code>idira-allowed-scopes</code></td></tr>
+  <tr><td>Scope presente</td><td><span class="res ok">200</span></td><td>Backend</td></tr>
+</table>
+
+<!-- ================================================================ CONSIDERACIONES -->
+<div class="accent-line"></div>
+<h2 id="consideraciones">Beneficios y consideraciones</h2>
 <div class="options">
-  <div class="card"><h3>Pros</h3><ul>
+  <div class="card"><h3>Beneficios</h3><ul>
     <li><b>Verificado</b> contra un tenant real: 9/9 casos y rechazo de tokens falsificados.</li>
     <li>Las APIs <b>no cambian</b>: la autorización se centraliza en el gateway.</li>
     <li>Sirve para terceros (M2M) y para usuarios finales.</li>
     <li>Cambios inmediatos y capacidades de APISIX: rate limiting, IP allowlist, observabilidad.</li>
     <li>Las reglas de negocio siguen en Idira (roles + script).</li>
   </ul></div>
-  <div class="card"><h3>Contras</h3><ul>
-    <li>Plugin propio que hay que versionar, desplegar en cada nodo y mantener entre versiones de APISIX.</li>
-    <li>APISIX debe publicarse a internet (DMZ, balanceador o WAF) para terceros externos.</li>
-    <li>Las APIs deben aceptar tráfico solo desde APISIX (red o mTLS) para que no se salte el gateway.</li>
+  <div class="card"><h3>Consideraciones</h3><ul>
+    <li>Plugin propio que hay que versionar, desplegar en cada nodo y probar al actualizar APISIX.</li>
+    <li>Las APIs deben aceptar tráfico solo desde APISIX (red privada o mTLS) para que no se salte el gateway.</li>
+    <li>Una cuenta de servicio de Idira por tercero, con su rol; opcionalmente <code>ip-restriction</code> y <code>limit-count</code> por ruta.</li>
+    <li>Tokens de vida corta: un cambio de rol se aplica al renovar el token.</li>
   </ul></div>
 </div>
-
-<!-- ================================================================ RECOMENDACIÓN -->
-<div class="accent-line"></div>
-<h2 id="recomendacion">Recomendación</h2>
-<div class="answer"><h4>Cuándo usar cada opción</h4><dl>
-  <dt>Opción principal</dt>
-  <dd><b>B · APISIX + <code>idira-allowed-scopes</code>.</b> Si la organización ya opera APISIX (u otro gateway que valide JWT): la solución está verificada, cubre terceros y usuarios,
-  y no requiere cambios en las APIs.</dd>
-  <dt>Cuándo considerar A</dt>
-  <dd>Si una API on-premises debe exponerse a un tercero <b>sin publicar infraestructura</b> y se acepta una funcionalidad early access.
-  En ese caso, la API publicada debe validar <code>allowed_scopes</code> por sí misma.</dd>
-  <dt>Combinación</dt>
-  <dd>Son compatibles: el Idira API Gateway puede publicar APISIX hacia internet y APISIX aplicar la autorización.
-  Así se obtiene el túnel sin puertos de entrada (A) y la validación centralizada (B).</dd>
-</dl></div>
 {% endblock %}

@@ -22,7 +22,7 @@ con tokens emitidos por el **OAuth2 Server de Idira Identity** (antes CyberArk I
 6. [Resultados verificados](#6-resultados-verificados)
 7. [Hallazgos y solución de problemas](#7-hallazgos-y-solución-de-problemas)
 8. [Recomendaciones para cualquier aplicación](#8-recomendaciones-para-cualquier-aplicación)
-9. [Integración con terceros: opciones de gateway](#9-integración-con-terceros-opciones-de-gateway)
+9. [Integración con terceros: Apache APISIX](#9-integración-con-terceros-apache-apisix)
 10. [Estructura del repositorio](#10-estructura-del-repositorio)
 
 ---
@@ -200,7 +200,7 @@ Para usar otros nombres sin tocar el repo, crea `config/endpoints.local.json` co
 | URL | Contenido |
 |---|---|
 | `http://localhost:9001/` | Dashboard: arquitectura, flujo, script, resultados y recomendaciones |
-| `http://localhost:9001/api-gateway` | Opciones de gateway: Idira API Gateway vs. Apache APISIX + plugin |
+| `http://localhost:9001/api-gateway` | Integración con terceros: Apache APISIX + plugin `idira-allowed-scopes` |
 | `http://localhost:9001/consola` | Consola de pruebas (Auth Code + PKCE, Client Credentials, pegar token) |
 | `http://localhost:9001/health` | Estado y configuración |
 
@@ -289,7 +289,7 @@ El patrón no depende de esta demo. Para cualquier API que consuma tokens del OA
 4. **Valida siempre en la API o el gateway.**
    - JWT RS256 con JWKS (`/OAuth2/Keys/{appId}`), validando `iss`, `aud` y `exp`.
    - Autoriza con **`allowed_scopes`**, nunca con `scope`. Si un consumidor valida `scope`, la restricción no se aplica.
-   - Si la API solo se expone a través de un gateway que valida JWT (Kong, Apigee, APIM…), la misma regla puede vivir en él.
+   - Con Apache APISIX, la regla vive en el gateway: `openid-connect` + `idira-allowed-scopes` (ver [sección 9](#9-integración-con-terceros-apache-apisix)).
 5. **Usa el flujo correcto.** Para usuarios, **Authorization Code + PKCE** con el cliente confidencial en el backend. Para sistemas, **Client Credentials** con una cuenta de servicio por sistema. Pide solo los scopes necesarios.
 6. **Si el token no debe emitirse en absoluto**, la alternativa nativa es **una app OAuth2 Server por perfil de acceso**, con Permissions restringidos. Son más apps que administrar, pero no hay lógica en scripts ni en la API.
 7. **Operación.**
@@ -299,23 +299,11 @@ El patrón no depende de esta demo. Para cualquier API que consuma tokens del OA
 
 ---
 
-## 9. Integración con terceros: opciones de gateway
+## 9. Integración con terceros: Apache APISIX
 
-La misma configuración de Idira (roles + script Advanced → `allowed_scopes`) se puede aplicar en un gateway para que
-las APIs **no tengan que validar nada**. El dashboard incluye la comparativa completa en
-`http://localhost:9001/api-gateway`.
-
-| Criterio | A · Idira API Gateway | B · Apache APISIX + plugin |
-|---|---|---|
-| Estado | *Early access* (se habilita con Soporte) · **diseño, no probado** | Open source (Apache 2.0) · **verificado 9/9** |
-| Valida el JWT (firma, `iss`, `exp`) | No: reenvía el Bearer, lo valida la API | Sí: plugin oficial `openid-connect` con el discovery de Idira |
-| Exige `allowed_scopes` por ruta | No: lo hace cada API | Sí: plugin `idira-allowed-scopes` |
-| Cambios en las APIs | Cada API valida JWT y `allowed_scopes` | Ninguno |
-| Control por sistema | API key + regex de rutas + IP range | Cuenta de servicio Idira por tercero (+ `ip-restriction`, `limit-count`) |
-| Usuarios finales (navegador) | No (la API key quedaría expuesta) | Sí |
-| Exponer API on-premises sin abrir puertos | Sí (túnel del Identity Connector) | Depende: APISIX debe publicarse (DMZ, LB, WAF) |
-
-Son compatibles: el Idira API Gateway puede publicar APISIX hacia internet y APISIX aplicar la autorización.
+La misma configuración de Idira (roles + script Advanced → `allowed_scopes`) se aplica en **Apache APISIX** para que
+las APIs **no tengan que validar nada**: el gateway valida el token y exige el scope de cada ruta. El dashboard incluye
+la arquitectura y los resultados en `http://localhost:9001/api-gateway`.
 
 ### 9.1 Apache APISIX + plugin `idira-allowed-scopes`
 
@@ -393,7 +381,7 @@ Resultados verificados con tokens reales (APISIX 3.11):
     ├── app.py                  # dashboard, consola, OAuth (Auth Code + PKCE, Client Credentials), API
     ├── auth.py                 # validación JWT (JWKS / introspección) y evaluación de política
     ├── test_service_accounts.py
-    ├── templates/              # base, dashboard (arquitectura), opciones de gateway, consola
+    ├── templates/              # base, dashboard (arquitectura), gateway APISIX, consola
     └── static/                 # estilos Idira
 ```
 
