@@ -1,0 +1,10 @@
+{
+  "identity_claim": "unique_name",
+  "group_claim": "groups",
+  "default": "deny",
+  "scopes": {
+    "cuentas:read":  { "allowed_groups": ["Cuentas Read"],  "allowed_users": [] },
+    "cuentas:write": { "allowed_groups": ["Cuentas Write"], "allowed_users": [] },
+    "clientes:read": { "allowed_groups": ["Clientes Read"], "allowed_users": [] }
+  }
+}

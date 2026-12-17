@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Consola de pruebas{% endblock %}
+{% block heading %}Consola de pruebas{% endblock %}
+{% block subheading %}Obtén un token del OAuth2 Server de Idira y mira qué decide la API en cada endpoint.{% endblock %}
+{% block content %}
+<div class="meta">
+  <span>Tenant <code>{{ tenant }}</code></span>
+  <span>App ID <code>{{ app_id }}</code></span>
+  <span>Redirect <code>{{ redirect_uri }}</code></span>
+  <span>Política <code>{{ policy_file }}</code></span>
+  <span>Endpoints <code>{{ endpoints_file }}</code></span>
+</div>
+
+<div class="console-grid">
+  <form class="card form-card" method="post" action="{{ url_for('login') }}">
+    <h3>Authorization Code + PKCE</h3>
+    <p>Inicia sesión en Idira como el usuario final a probar. El token queda a su nombre.</p>
+    <label for="scope-ac">Scopes solicitados</label>
+    <input id="scope-ac" type="text" name="scope" value="{{ default_scopes }}">
+    <button class="btn">Iniciar sesión en Idira</button>
+  </form>
+  <form class="card form-card" method="post" action="{{ url_for('client_credentials') }}">
+    <h3>Client Credentials</h3>
+    <p>Usa el cliente confidencial configurado en <code>.env</code>. El token queda a nombre de la cuenta de servicio.</p>
+    <label for="scope-cc">Scopes solicitados</label>
+    <input id="scope-cc" type="text" name="scope" value="{{ default_scopes }}">
+    <button class="btn">Pedir token</button>
+  </form>
+  <form class="card form-card wide" method="post" action="{{ url_for('paste_token') }}">
+    <h3>Pegar un token</h3>
+    <p>Obtenido por otro medio (Postman, curl, script de pruebas).</p>
+    <textarea name="token" rows="3" aria-label="Token"></textarea>
+    <button class="btn ghost">Usar este token</button>
+  </form>
+</div>
+
+{% if token_error %}
+<div class="alert"><h4>Error obteniendo el token</h4><pre class="code">{{ token_error | tojson(indent=2) }}</pre></div>
+{% endif %}
+
+{% if token %}
+<div class="accent-line"></div>
+<h2>Decisión de la API por endpoint</h2>
+{% if error %}
+  <div class="alert"><h4>Token rechazado (401)</h4>{{ error }}</div>
+  {% set raw = token | unverified %}
+  {% if raw %}<p class="lead">Claims sin verificar, para diagnóstico:</p><pre class="code">{{ raw | tojson(indent=2) }}</pre>{% endif %}
+{% else %}
+  <table class="endpoints compact">
+    <tr><th>Endpoint</th><th>Scope requerido</th><th>Resultado</th><th>Motivo</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td><code>{{ r.path }}</code></td><td><code>{{ r.scope }}</code></td>
+      <td><span class="res {{ 'ok' if r.ok else 'no' }}">{{ '200 PERMITIDO' if r.ok else '403 DENEGADO' }}</span></td>
+      <td>{{ r.reason }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <div class="accent-line"></div>
+  <h2>Claims del token (firma validada)</h2>
+  <pre class="code">{{ claims | tojson(indent=2) }}</pre>
+{% endif %}
+<div class="accent-line"></div>
+<h2>Probar con curl</h2>
+<pre class="code">curl -i -H "Authorization: Bearer {{ token }}" http://localhost:9001{{ first_path }}</pre>
+<form method="post" action="{{ url_for('logout') }}"><button class="btn ghost" style="margin-top:14px">Borrar token</button></form>
+{% endif %}
+{% endblock %}

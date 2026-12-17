@@ -1,0 +1,7 @@
+# Secretos y configuración local (no publicar)
+.env
+.env.*
+config/*.local.json
+__pycache__/
+*.pyc
+.DS_Store

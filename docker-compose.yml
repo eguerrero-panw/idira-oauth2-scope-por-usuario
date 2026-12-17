@@ -1,0 +1,12 @@
+services:
+  scope-api:
+    build: ./app
+    container_name: scope-api
+    ports:
+      - "9001:9001"
+    env_file: .env
+    environment:
+      POLICY_FILE: /config/${POLICY:-policy.idira.json}
+    volumes:
+      - ./config:/config:ro
+    restart: unless-stopped

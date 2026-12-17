@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Arquitectura{% endblock %}
+{% block heading %}Limitar scopes por usuario con roles de Idira{% endblock %}
+{% block subheading %}El OAuth2 Server de Idira no restringe scopes por usuario de forma nativa. Esta demo muestra un patrón verificado: Idira calcula los scopes efectivos según los roles y la API los hace cumplir.{% endblock %}
+{% block content %}
+{% set e1 = endpoints[0] %}{% set e2 = endpoints[1] %}{% set e3 = endpoints[2] %}
+
+<div class="kpis">
+  <div class="kpi"><b>9 / 9</b><span>casos OK con cuentas de servicio (Client Credentials)</span></div>
+  <div class="kpi"><b>3</b><span>escenarios de usuario final (Auth Code + PKCE) verificados</span></div>
+  <div class="kpi"><b>0</b><span>reglas de negocio en la API · todo se administra en Idira</span></div>
+  <div class="kpi"><b>{{ endpoints|length }}</b><span>scopes de ejemplo, cada uno ligado a un rol de Idira</span></div>
+</div>
+
+<div class="answer"><h4>Respuesta corta</h4><dl>
+  <dt>¿Se puede limitar un scope a ciertos usuarios en Idira?</dt>
+  <dd>No de forma nativa dentro de una misma aplicación: la pestaña <b>Scope</b> aplica a todos los usuarios con permiso sobre la app,
+  y cualquiera puede pedir cualquier scope autorizado. Lo comprobamos: los tokens siempre traen en <code>scope</code> todos los scopes pedidos.</dd>
+  <dt>¿Cómo se resuelve?</dt>
+  <dd><b>Roles de Idira + script Advanced + validación en la API.</b> El script agrega un claim <code>allowed_scopes</code> con los scopes
+  pedidos que los roles del usuario permiten. La API exige que el scope del endpoint esté en ese claim.</dd>
+  <dt>¿Dónde vive la configuración?</dt>
+  <dd>En Idira: los roles y el mapa scope → rol del script. La API tiene una sola regla fija que no cambia.</dd>
+</dl></div>
+
+<!-- ================================================================ ARQUITECTURA -->
+<div class="accent-line"></div>
+<h2 id="arquitectura">Arquitectura</h2>
+<p class="lead">Tres piezas: <b>Idira</b> emite y enriquece el token, el <b>cliente</b> (usuario final o cuenta de servicio) lo obtiene,
+y la <b>API</b> valida la firma y aplica <code>allowed_scopes</code>. No hay gateway ni middleware adicional.</p>
+
+<div class="arch">
+  <div class="zone client">
+    <div class="zone-title">Cliente</div>
+    <div class="zone-row col">
+      <div class="node"><span class="node-tag">Usuario final · navegador</span><b>Authorization Code + PKCE</b>
+        <small>Inicia sesión en Idira con su identidad (Cloud Directory o AD). El token queda <b>a su nombre</b>.</small></div>
+      <div class="node"><span class="node-tag">Sistema · M2M</span><b>Client Credentials</b>
+        <small>Cuenta de servicio marcada como <i>OAuth confidential client</i>. El token queda a nombre de la cuenta.</small></div>
+    </div>
+  </div>
+  <div class="link"><span>① pide token<br><code>scope=…</code></span><i></i><span>HTTPS 443</span></div>
+  <div class="zone saas">
+    <div class="zone-title">Idira Identity · SaaS</div>
+    <div class="zone-row col">
+      <div class="node hl"><span class="node-tag">Web app · OAuth2 Server</span><b>Aplicación OAuth2 Server</b>
+        <ul>
+          <li><b>Permissions</b>: solo los roles del negocio tienen <i>Run</i></li>
+          <li><b>Scope</b>: lista de scopes autorizados</li>
+          <li><b>Advanced</b>: script → <code>allowed_scopes</code></li>
+          <li><b>Tokens</b>: JwtRS256 · Auth Code · Client Creds</li>
+        </ul></div>
+      <div class="node"><span class="node-tag">Directorio</span><b>Roles</b>
+        <small><code>{{ e1.role }}</code> · <code>{{ e2.role }}</code> · <code>{{ e3.role }}</code></small></div>
+    </div>
+  </div>
+  <div class="link"><span>② JWT RS256<br><code>allowed_scopes</code></span><i></i><span>③ Bearer token</span></div>
+  <div class="zone api">
+    <div class="zone-title">API del negocio</div>
+    <div class="zone-row col">
+      <div class="node hl"><span class="node-tag">Docker · Flask + Gunicorn</span><b>API protegida</b>
+        <ul>
+          <li>Valida firma con JWKS <code>/OAuth2/Keys/{appId}</code></li>
+          <li>Valida <code>iss</code> = <code>{tenant}/{appId}/</code> y <code>aud</code></li>
+          <li>Exige scope ∈ <code>allowed_scopes</code> → <b>200</b> o <b>403</b></li>
+        </ul></div>
+      <div class="node"><span class="node-tag">Endpoints de ejemplo</span><b>Endpoint → scope</b>
+        <small>{% for e in endpoints %}<code>{{ e.path }}</code> → <code>{{ e.scope }}</code><br>{% endfor %}</small></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================ FLUJO -->
+<div class="accent-line"></div>
+<h2 id="flujo">Flujo de autorización</h2>
+<p class="lead">El control ocurre en dos niveles: <b>Idira</b> decide si emite el token (Permissions) y qué scopes son efectivos (script),
+y la <b>API</b> rechaza lo que Idira no otorgó.</p>
+<div class="steps steps-5" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+  <div class="step"><span class="ring">1</span><div><b>Solicitud de token</b>
+    <small>El cliente pide <code>{{ endpoints|map(attribute='scope')|join(' ') }}</code> a <code>/OAuth2/Authorize</code> o <code>/OAuth2/Token/{appId}</code>.</small></div></div>
+  <div class="step"><span class="ring">2</span><div><b>Permissions de la app</b>
+    <small>Si el usuario no tiene ningún rol con <i>Run</i>, Idira responde <code>access_denied: user not allowed access to app</code> y no emite token.</small></div></div>
+  <div class="step"><span class="ring">3</span><div><b>Script Advanced</b>
+    <small>Cruza <code>Scopes.Contains()</code> con <code>LoginUser.RoleNames</code> y agrega <code>allowed_scopes</code> y <code>groups</code>.</small></div></div>
+  <div class="step"><span class="ring">4</span><div><b>Token firmado</b>
+    <small>JWT RS256. El claim <code>scope</code> sigue listando todo lo pedido: Idira no deja modificarlo.</small></div></div>
+  <div class="step"><span class="ring">5</span><div><b>Validación en la API</b>
+    <small>Firma (JWKS), <code>iss</code>, <code>aud</code> y expiración. Un token inválido recibe <b>401</b>.</small></div></div>
+  <div class="step"><span class="ring">6</span><div><b>Decisión</b>
+    <small>El scope del endpoint está en <code>allowed_scopes</code> → <b>200</b>. No está → <b>403</b>.</small></div></div>
+</div>
+
+<!-- ================================================================ SCRIPT -->
+<div class="accent-line"></div>
+<h2 id="script">Script Advanced de la aplicación</h2>
+<p class="lead">Se pega en <b>Web Apps → (app OAuth2 Server) → Advanced</b>. El mapa scope → roles es la única configuración de negocio;
+para dar o quitar acceso se cambia la pertenencia al rol, no la API.</p>
+<div class="script-cols">
+<div class="example">
+  <header><code>Advanced · Script to customize JWT token creation</code><b>JavaScript</b></header>
+<pre>var mapa = {
+{%- for e in endpoints %}
+  '{{ e.scope }}': ['{{ e.role }}']{{ ',' if not loop.last }}
+{%- endfor %}
+};
+
+var misRoles = [];
+var r = LoginUser.RoleNames;
+if (r) { for (var i = 0; i &lt; r.Length; i++) { misRoles.push(r[i]); } }
+
+var otorgados = [];
+for (var scope in mapa) {
+  if (!Scopes.Contains(scope)) { continue; }
+  var rolesOk = mapa[scope];
+  for (var k = 0; k &lt; rolesOk.length; k++) {
+    if (misRoles.indexOf(rolesOk[k]) &gt;= 0) { otorgados.push(scope); break; }
+  }
+}
+setClaim('allowed_scopes', otorgados.join(' '));
+setClaim('groups', misRoles.join(','));</pre>
+</div>
+<div class="example">
+  <header><code>Token resultante (usuario con rol {{ e3.role }})</code><b>JWT</b></header>
+<pre>{
+  "iss": "https://&lt;tenant&gt;.id.cyberark.cloud/&lt;appId&gt;/",
+  "aud": "&lt;GUID de la app&gt;",
+  "unique_name": "usuario@empresa.com",
+  "scope": "{{ endpoints|map(attribute='scope')|join(' ') }}",
+  "allowed_scopes": "{{ e3.scope }}",
+  "groups": "{{ e3.role }},…"
+}</pre>
+  <p style="margin-top:14px">La API usa <code>allowed_scopes</code> y nunca <code>scope</code>. Política activa: <code>{{ policy_file }}</code>.</p>
+<pre>{{ policy | tojson(indent=2) }}</pre>
+</div>
+</div>
+
+<!-- ================================================================ RESULTADOS -->
+<div class="accent-line"></div>
+<h2 id="resultados">Resultados verificados en laboratorio</h2>
+<p class="lead">Pruebas con tokens reales de un tenant Idira. En todos los casos se pidieron los {{ endpoints|length }} scopes; Idira los incluyó todos en <code>scope</code>
+y la restricción vino de <code>allowed_scopes</code>.</p>
+
+<table class="endpoints compact matrix">
+  <tr><th>Identidad (flujo)</th><th>Roles</th>{% for e in endpoints %}<th><code>{{ e.path }}</code></th>{% endfor %}</tr>
+  {% for ep in endpoints %}
+  <tr><td>Cuenta de servicio {{ loop.index }}<small>Client Credentials</small></td><td><span class="tag">{{ ep.role }}</span></td>
+    {% for e in endpoints %}<td>{% if e.path == ep.path %}<span class="res ok">200</span>{% else %}<span class="res no">403</span>{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}
+  <tr><td>Usuario final · AD<small>Auth Code + PKCE</small></td><td><span class="tag">{{ e3.role }}</span></td>
+    {% for e in endpoints %}<td>{% if e.path == e3.path %}<span class="res ok">200</span>{% else %}<span class="res no">403</span>{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Usuario final con los 3 roles<small>Auth Code + PKCE</small></td><td>{% for e in endpoints %}<span class="tag">{{ e.role }}</span>{% endfor %}</td>
+    {% for e in endpoints %}<td><span class="res ok">200</span></td>{% endfor %}</tr>
+  <tr><td>Usuario final sin roles<small>Auth Code + PKCE</small></td><td><span class="tag">—</span></td>
+    <td colspan="{{ endpoints|length }}"><span class="res na">sin token</span> <small>Idira: <code>access_denied · user not allowed access to app</code></small></td></tr>
+</table>
+
+<div class="accent-line"></div>
+<h2>Hallazgos del tenant real</h2>
+<p class="lead">Comportamientos observados que no están documentados o que cuesta encontrar.</p>
+<div class="findings">
+  <div class="finding"><b><code>iss</code> = <code>{tenant}/{appId}/</code></b><small>No coincide con el campo Issuer de General Usage: Idira agrega el App ID y una barra final.</small></div>
+  <div class="finding"><b><code>aud</code> = GUID de la app</b><small>Con Audience vacío, Idira pone un GUID propio de la aplicación. Conviene validarlo.</small></div>
+  <div class="finding bad"><b><code>setClaim('scope', …)</code> no está permitido</b><small>Lanza <code>OAuthException</code> y no se emite el token. Por eso se usa el claim propio <code>allowed_scopes</code>.</small></div>
+  <div class="finding ok"><b><code>LoginUser.RoleNames</code> funciona en ambos flujos</b><small>Devuelve los roles en Client Credentials (de la cuenta de servicio) y en Auth Code (del usuario, incluidos usuarios de AD).</small></div>
+  <div class="finding"><b><code>auth mode not allowed (public client)</code></b><small>Falta habilitar el método (Auth Code o Client Creds) en Tokens o el Client ID Type no es Confidential.</small></div>
+  <div class="finding"><b><code>code_challenge … required</code></b><small>Con <i>Enforce PKCE</i> activo, el cliente debe enviar PKCE (S256) aunque sea confidencial.</small></div>
+  <div class="finding"><b><code>invalid redirect</code></b><small>El <code>redirect_uri</code> debe coincidir exactamente con un Allowed Redirect (esquema, puerto y ruta).</small></div>
+  <div class="finding"><b>Una excepción en el script bloquea la emisión</b><small>Se podría usar <code>throw</code> para no emitir tokens con scopes no permitidos. No está documentado ni soportado: validarlo con Soporte.</small></div>
+</div>
+
+<!-- ================================================================ RECOMENDACIONES -->
+<div class="accent-line"></div>
+<h2 id="recomendaciones">Recomendaciones para cualquier aplicación</h2>
+<p class="lead">El patrón es independiente de esta demo. Aplica a cualquier API que consuma tokens del OAuth2 Server de Idira.</p>
+<div class="options">
+  <div class="card"><h3>1 · Modelar acceso con roles<small>Idira</small></h3>
+    <ul>
+      <li>Un rol por permiso de negocio (scope), con nombres estables.</li>
+      <li>Asignar usuarios y cuentas de servicio a roles, nunca permisos individuales.</li>
+      <li>En <b>Permissions</b> de la app, quitar <i>Everybody</i> y dar <i>Run</i> solo a esos roles.</li>
+    </ul></div>
+  <div class="card"><h3>2 · Calcular scopes efectivos<small>Idira · Advanced</small></h3>
+    <ul>
+      <li>Script con el mapa scope → roles que agrega <code>allowed_scopes</code>.</li>
+      <li>Versionar el script fuera de Idira (repositorio) y probarlo con <b>Test</b> antes de guardar.</li>
+      <li>No intentar modificar <code>scope</code>: es un claim reservado.</li>
+    </ul></div>
+  <div class="card"><h3>3 · Validar siempre en la API<small>Backend o gateway</small></h3>
+    <ul>
+      <li>JWT RS256 con JWKS; validar <code>iss</code>, <code>aud</code> y <code>exp</code>.</li>
+      <li>Autorizar con <code>allowed_scopes</code>, no con <code>scope</code>.</li>
+      <li>Si la API está expuesta solo por un gateway que valida JWT, la misma regla se puede aplicar en él.</li>
+    </ul></div>
+  <div class="card"><h3>4 · Elegir el flujo correcto<small>Clientes</small></h3>
+    <ul>
+      <li>Usuarios: <b>Authorization Code + PKCE</b>, cliente confidencial en el backend.</li>
+      <li>Sistemas: <b>Client Credentials</b> con una cuenta de servicio por sistema.</li>
+      <li>Pedir solo los scopes necesarios y usar tokens de vida corta.</li>
+    </ul></div>
+  <div class="card"><h3>5 · Separar aplicaciones si hace falta<small>Alternativa nativa</small></h3>
+    <ul>
+      <li>Si el requisito es que el token <b>no se emita</b>, crear una app OAuth2 Server por perfil de acceso con Permissions restringidos.</li>
+      <li>Más apps que administrar, pero sin lógica en scripts ni en la API.</li>
+    </ul></div>
+  <div class="card"><h3>6 · Operación y seguridad<small>Ciclo de vida</small></h3>
+    <ul>
+      <li>Rotar las credenciales de las cuentas de servicio y no compartirlas entre sistemas.</li>
+      <li>Revocar acceso quitando el rol; el efecto es inmediato al renovar el token.</li>
+      <li>Auditar cambios en el <b>Changelog</b> de la app y en los roles.</li>
+    </ul></div>
+</div>
+
+<div class="note warn">El claim estándar <code>scope</code> siempre refleja lo solicitado. Si un consumidor del token valida <code>scope</code> en lugar de
+<code>allowed_scopes</code>, la restricción no se aplica. Este es el único cambio que necesita la API del cliente.</div>
+{% endblock %}

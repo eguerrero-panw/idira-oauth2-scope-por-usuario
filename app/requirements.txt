@@ -1,0 +1,4 @@
+flask==3.1.*
+requests==2.32.*
+PyJWT[crypto]==2.10.*
+gunicorn==23.*

@@ -1,0 +1,35 @@
+{
+  "endpoints": [
+    {
+      "path": "/api/cuentas/read",
+      "scope": "cuentas:read",
+      "methods": [
+        "GET"
+      ],
+      "demo_response": "Consulta de cuentas (demo)",
+      "role": "Cuentas Read"
+    },
+    {
+      "path": "/api/cuentas/write",
+      "scope": "cuentas:write",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "demo_response": "Escritura de cuentas OK (demo)",
+      "role": "Cuentas Write"
+    },
+    {
+      "path": "/api/clientes",
+      "scope": "clientes:read",
+      "methods": [
+        "GET"
+      ],
+      "demo_response": [
+        "Cliente A",
+        "Cliente B"
+      ],
+      "role": "Clientes Read"
+    }
+  ]
+}

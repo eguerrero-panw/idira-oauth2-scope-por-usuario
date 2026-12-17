@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idira OAuth2 · Scope por usuario · {% block title %}{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='idira-docs.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='scope-demo.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a href="{{ url_for('dashboard') }}"><img class="logo" src="{{ url_for('static', filename='logo-paloalto-idira.png') }}" alt="Palo Alto Networks | Idira"></a>
+  <nav>
+    {% if active == 'dashboard' %}
+    <a href="#arquitectura">Arquitectura</a>
+    <a href="#flujo">Flujo</a>
+    <a href="#script">Script Idira</a>
+    <a href="#resultados">Resultados</a>
+    <a href="#recomendaciones">Recomendaciones</a>
+    {% else %}
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    {% endif %}
+    <a href="{{ url_for('consola') }}" class="{{ 'active' if active == 'consola' else '' }}">Consola de pruebas</a>
+    <a href="{{ url_for('health') }}">Health</a>
+  </nav>
+</header>
+<main>
+<section class="band">
+  <div class="eyebrow">Idira Identity · OAuth2 Server</div>
+  <h1>{% block heading %}{% endblock %}</h1>
+  <p>{% block subheading %}{% endblock %}</p>
+</section>
+<section class="content">
+{% block content %}{% endblock %}
+</section>
+</main>
+<footer class="footer">
+  <span>Idira OAuth2 Server · Scope por usuario · demo de referencia</span>
+  <img src="{{ url_for('static', filename='logo-paloalto-idira.png') }}" alt="">
+</footer>
+</body>
+</html>
