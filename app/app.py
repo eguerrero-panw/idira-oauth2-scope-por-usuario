@@ -15,7 +15,7 @@ import jwt
 import requests
 from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
 
-from auth import APP_ID, CLIENT_ID, CLIENT_SECRET, TENANT_URL, TokenError, evaluate, load_policy, require_scope, validate_token
+from auth import APP_ID, CLIENT_ID, CLIENT_SECRET, TENANT_URL, TokenError, evaluate, load_policy, missing_config, require_scope, validate_token
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
@@ -64,9 +64,14 @@ for _ep in ENDPOINTS:
     )
 
 
+@app.context_processor
+def inject_config_status():
+    return {"missing_config": missing_config()}
+
+
 @app.get("/health")
 def health():
-    return jsonify(status="ok", endpoints=PROTECTED, policy=os.path.basename(os.environ.get("POLICY_FILE", "")))
+    return jsonify(status="ok", configured=not missing_config(), missing=missing_config(), endpoints=PROTECTED, policy=os.path.basename(os.environ.get("POLICY_FILE", "")))
 
 
 # ---------------------------------------------------------------- Dashboard
@@ -137,6 +142,9 @@ def consola():
 
 @app.post("/login")
 def login():
+    if missing_config():
+        session["token_error"] = {"error": "config_incompleta", "faltan": missing_config()}
+        return redirect(url_for("consola"))
     state = secrets.token_urlsafe(16)
     session["oauth_state"] = state
     # PKCE (RFC 7636): Idira lo exige si "Enforce PKCE" está activo o el cliente es público
@@ -180,6 +188,9 @@ def callback():
 
 @app.post("/client-credentials")
 def client_credentials():
+    if missing_config():
+        session["token_error"] = {"error": "config_incompleta", "faltan": missing_config()}
+        return redirect(url_for("consola"))
     status, body = _token_request({"grant_type": "client_credentials", "scope": request.form.get("scope", DEFAULT_SCOPES)})
     _store_token(status, body)
     return redirect(url_for("consola"))

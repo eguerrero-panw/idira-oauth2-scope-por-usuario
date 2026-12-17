@@ -1,10 +1,11 @@
 services:
   scope-api:
     build: ./app
-    container_name: scope-api
     ports:
-      - "9001:9001"
-    env_file: .env
+      - "${PORT:-9001}:9001"
+    env_file:
+      - path: .env
+        required: false   # sin .env el dashboard arranca y avisa qué falta configurar
     environment:
       POLICY_FILE: /config/${POLICY:-policy.idira.json}
     volumes:

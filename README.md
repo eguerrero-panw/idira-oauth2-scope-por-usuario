@@ -156,33 +156,32 @@ Notas:
 
 Requisitos: Docker y Docker Compose.
 
-### 4.1 Variables de entorno
+### 4.1 Inicio rápido
 
-Crea un archivo `.env` en la raíz (no se versiona):
-
-```dotenv
-# Tenant y app OAuth2 Server
-IDIRA_TENANT_URL=https://<tenant>.id.cyberark.cloud
-IDIRA_APP_ID=scopedemo
-
-# Cliente confidencial (usuario con "Is OAuth confidential client")
-IDIRA_CLIENT_ID=<cliente>@<sufijo>
-IDIRA_CLIENT_SECRET=<password>
-
-# Validación del JWT: Idira emite iss = {tenant}/{appId}/
-IDIRA_ISSUER=https://<tenant>.id.cyberark.cloud/scopedemo/
-# GUID que Idira pone en "aud" (cópialo de un token real) o vacío para no validarlo
-IDIRA_AUDIENCE=
-# Opcional: por defecto {tenant}/OAuth2/Keys/{appId}
-IDIRA_JWKS_URL=
-
-# App local
-REDIRECT_URI=http://localhost:9001/callback
-FLASK_SECRET_KEY=<valor-aleatorio>
-
-# Opcional: cuentas para test_service_accounts.py, en el orden de config/endpoints.json
-TEST_ACCOUNTS=svc-cuentas-read@<sufijo>,svc-cuentas-write@<sufijo>,svc-clientes-read@<sufijo>
+```bash
+git clone https://github.com/eguerrero-panw/idira-oauth2-scope-por-usuario.git
+cd idira-oauth2-scope-por-usuario
+cp env.example .env        # completa los valores de tu tenant (ver tabla)
+docker compose up -d --build
+open http://localhost:9001
 ```
+
+Sin `.env` el contenedor **igual arranca**: el dashboard funciona y muestra un aviso con las variables que faltan.
+La consola y la API necesitan un tenant real.
+
+| Variable | Obligatoria | Valor |
+|---|---|---|
+| `IDIRA_TENANT_URL` | Sí | `https://<tenant>.id.cyberark.cloud` |
+| `IDIRA_APP_ID` | Sí | *Application ID* de la app OAuth2 Server |
+| `IDIRA_CLIENT_ID` / `IDIRA_CLIENT_SECRET` | Sí | Usuario *OAuth confidential client* y su contraseña |
+| `IDIRA_ISSUER` | Recomendada | `https://<tenant>.id.cyberark.cloud/<app-id>/` (con `/` final). Vacío = no validar |
+| `IDIRA_AUDIENCE` | Recomendada | GUID del claim `aud` de un token real. Vacío = no validar |
+| `IDIRA_JWKS_URL` | No | Por defecto `{tenant}/OAuth2/Keys/{appId}` |
+| `PORT` / `REDIRECT_URI` | No | `9001` / `http://localhost:9001/callback`. Si cambias el puerto, actualiza ambos y el *Allowed Redirect* en Idira |
+| `FLASK_SECRET_KEY` | Sí, fuera de pruebas | Valor aleatorio |
+| `TEST_ACCOUNTS` | No | Cuentas para `test_service_accounts.py`, separadas por coma |
+
+`http://localhost:9001/health` indica si la configuración está completa (`configured`, `missing`).
 
 ### 4.2 Endpoints y scopes de la API
 
@@ -194,13 +193,13 @@ TEST_ACCOUNTS=svc-cuentas-read@<sufijo>,svc-cuentas-write@<sufijo>,svc-clientes-
 
 Para usar otros nombres sin tocar el repo, crea `config/endpoints.local.json` con la misma estructura. Tiene prioridad y no se versiona.
 
-### 4.3 Levantar
+### 4.3 Páginas
 
-```bash
-docker compose up -d --build
-open http://localhost:9001          # dashboard
-open http://localhost:9001/consola  # consola de pruebas
-```
+| URL | Contenido |
+|---|---|
+| `http://localhost:9001/` | Dashboard: arquitectura, flujo, script, resultados y recomendaciones |
+| `http://localhost:9001/consola` | Consola de pruebas (Auth Code + PKCE, Client Credentials, pegar token) |
+| `http://localhost:9001/health` | Estado y configuración |
 
 ### 4.4 Modos de política
 
@@ -301,6 +300,7 @@ El patrón no depende de esta demo. Para cualquier API que consuma tokens del OA
 
 ```
 ├── docker-compose.yml
+├── env.example                 # plantilla de .env
 ├── config/
 │   ├── endpoints.json          # endpoint → scope → rol (genérico)
 │   ├── policy.idira.json       # modo recomendado: la API lee allowed_scopes

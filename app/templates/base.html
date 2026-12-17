@@ -33,6 +33,13 @@
   <p>{% block subheading %}{% endblock %}</p>
 </section>
 <section class="content">
+{% if missing_config %}
+<div class="note warn" style="margin:0 0 26px">
+  <b>Configuración pendiente.</b> Falta definir en <code>.env</code>: {% for v in missing_config %}<code>{{ v }}</code>{{ ', ' if not loop.last }}{% endfor %}.
+  Copia la plantilla con <code>cp env.example .env</code>, complétala y reinicia con <code>docker compose up -d</code>.
+  El dashboard funciona igual; la consola y la API necesitan un tenant real.
+</div>
+{% endif %}
 {% block content %}{% endblock %}
 </section>
 </main>

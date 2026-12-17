@@ -7,17 +7,34 @@ import jwt
 import requests
 from flask import g, jsonify, request
 
-TENANT_URL = os.environ["IDIRA_TENANT_URL"].rstrip("/")
-APP_ID = os.environ["IDIRA_APP_ID"]
+TENANT_URL = os.environ.get("IDIRA_TENANT_URL", "").strip().rstrip("/")
+APP_ID = os.environ.get("IDIRA_APP_ID", "").strip()
 CLIENT_ID = os.environ.get("IDIRA_CLIENT_ID", "")
 CLIENT_SECRET = os.environ.get("IDIRA_CLIENT_SECRET", "")
 JWKS_URL = os.environ.get("IDIRA_JWKS_URL") or f"{TENANT_URL}/OAuth2/Keys/{APP_ID}"
 INTROSPECT_URL = f"{TENANT_URL}/OAuth2/Introspect/{APP_ID}"
 EXPECTED_ISSUER = os.environ.get("IDIRA_ISSUER", "").strip()
 EXPECTED_AUDIENCE = os.environ.get("IDIRA_AUDIENCE", "").strip()
-POLICY_FILE = os.environ.get("POLICY_FILE", "/config/policy.json")
+POLICY_FILE = os.environ.get("POLICY_FILE", "/config/policy.idira.json")
 
-_jwks_client = jwt.PyJWKClient(JWKS_URL, cache_keys=True)
+
+def missing_config():
+    """Variables obligatorias que faltan o siguen con el valor de ejemplo de env.example."""
+    required = {
+        "IDIRA_TENANT_URL": TENANT_URL,
+        "IDIRA_APP_ID": APP_ID,
+        "IDIRA_CLIENT_ID": CLIENT_ID,
+        "IDIRA_CLIENT_SECRET": CLIENT_SECRET,
+    }
+    return [k for k, v in required.items() if not v or "<" in v]
+
+
+CONFIGURED = not missing_config()
+_jwks_client = jwt.PyJWKClient(JWKS_URL, cache_keys=True) if TENANT_URL and APP_ID else None
+
+if not CONFIGURED:
+    print(f"[config] Falta configurar en .env: {', '.join(missing_config())}. "
+          "El dashboard funciona; la consola y la API necesitan un tenant real.", flush=True)
 
 
 class TokenError(Exception):
@@ -31,6 +48,8 @@ def load_policy():
 
 
 def _validate_jwt(token):
+    if _jwks_client is None:
+        raise TokenError("Configuración incompleta: define IDIRA_TENANT_URL e IDIRA_APP_ID en .env (ver env.example).")
     try:
         signing_key = _jwks_client.get_signing_key_from_jwt(token)
     except Exception as e:  # noqa: BLE001
