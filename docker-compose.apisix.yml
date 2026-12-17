@@ -1,0 +1,38 @@
+# Escenario con Apache APISIX delante de la API (solo local).
+# Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.apisix.yml up -d --build
+# Gateway: http://localhost:9080  ·  API directa: http://localhost:9001
+services:
+  apisix-config:
+    build: ./app
+    command: ["python", "/gateway/render_apisix.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OUT_DIR: /out
+    volumes:
+      - ./gateway:/gateway:ro
+      - ./config:/config:ro
+      - apisix-gen:/out
+    restart: "no"
+
+  apisix:
+    image: apache/apisix:3.11.0-debian
+    depends_on:
+      apisix-config:
+        condition: service_completed_successfully
+      scope-api:
+        condition: service_started
+    environment:
+      APISIX_STAND_ALONE: "true"
+    entrypoint: ["/bin/sh", "-c", "cp /gen/config.yaml /gen/apisix.yaml /usr/local/apisix/conf/ && exec /docker-entrypoint.sh docker-start"]
+    volumes:
+      - apisix-gen:/gen:ro
+      - ./gateway/plugins:/opt/idira:ro      # plugin idira-allowed-scopes
+    ports:
+      - "9080:9080"
+    restart: unless-stopped
+
+volumes:
+  apisix-gen:

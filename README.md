@@ -5,9 +5,10 @@ con tokens emitidos por el **OAuth2 Server de Idira Identity** (antes CyberArk I
 
 > **Respuesta corta:** el OAuth2 Server de Idira **no** limita scopes por usuario de forma nativa. La pestaña *Scope* aplica
 > a todos los usuarios con permiso sobre la aplicación. El patrón verificado en esta demo resuelve el requerimiento
-> con **roles de Idira + un script en Advanced + validación en la API**, y deja la configuración de negocio en Idira.
+> con **roles de Idira + un script en Advanced + validación en la API o en el gateway**, y deja la configuración de negocio en Idira.
+> Incluye un plugin para **Apache APISIX** (`idira-allowed-scopes`) verificado contra un tenant real.
 
-![Arquitectura](https://img.shields.io/badge/Idira-OAuth2%20Server-265bff) ![Python](https://img.shields.io/badge/Python-Flask-4ade80) ![Docker](https://img.shields.io/badge/Docker-compose-38bdf8)
+![Arquitectura](https://img.shields.io/badge/Idira-OAuth2%20Server-265bff) ![APISIX](https://img.shields.io/badge/Apache-APISIX-facc15) ![Python](https://img.shields.io/badge/Python-Flask-4ade80) ![Docker](https://img.shields.io/badge/Docker-compose-38bdf8)
 
 ---
 
@@ -21,7 +22,8 @@ con tokens emitidos por el **OAuth2 Server de Idira Identity** (antes CyberArk I
 6. [Resultados verificados](#6-resultados-verificados)
 7. [Hallazgos y solución de problemas](#7-hallazgos-y-solución-de-problemas)
 8. [Recomendaciones para cualquier aplicación](#8-recomendaciones-para-cualquier-aplicación)
-9. [Estructura del repositorio](#9-estructura-del-repositorio)
+9. [Integración con terceros: opciones de gateway](#9-integración-con-terceros-opciones-de-gateway)
+10. [Estructura del repositorio](#10-estructura-del-repositorio)
 
 ---
 
@@ -198,6 +200,7 @@ Para usar otros nombres sin tocar el repo, crea `config/endpoints.local.json` co
 | URL | Contenido |
 |---|---|
 | `http://localhost:9001/` | Dashboard: arquitectura, flujo, script, resultados y recomendaciones |
+| `http://localhost:9001/api-gateway` | Opciones de gateway: Idira API Gateway vs. Apache APISIX + plugin |
 | `http://localhost:9001/consola` | Consola de pruebas (Auth Code + PKCE, Client Credentials, pegar token) |
 | `http://localhost:9001/health` | Estado y configuración |
 
@@ -296,11 +299,92 @@ El patrón no depende de esta demo. Para cualquier API que consuma tokens del OA
 
 ---
 
-## 9. Estructura del repositorio
+## 9. Integración con terceros: opciones de gateway
+
+La misma configuración de Idira (roles + script Advanced → `allowed_scopes`) se puede aplicar en un gateway para que
+las APIs **no tengan que validar nada**. El dashboard incluye la comparativa completa en
+`http://localhost:9001/api-gateway`.
+
+| Criterio | A · Idira API Gateway | B · Apache APISIX + plugin |
+|---|---|---|
+| Estado | *Early access* (se habilita con Soporte) · **diseño, no probado** | Open source (Apache 2.0) · **verificado 9/9** |
+| Valida el JWT (firma, `iss`, `exp`) | No: reenvía el Bearer, lo valida la API | Sí: plugin oficial `openid-connect` con el discovery de Idira |
+| Exige `allowed_scopes` por ruta | No: lo hace cada API | Sí: plugin `idira-allowed-scopes` |
+| Cambios en las APIs | Cada API valida JWT y `allowed_scopes` | Ninguno |
+| Control por sistema | API key + regex de rutas + IP range | Cuenta de servicio Idira por tercero (+ `ip-restriction`, `limit-count`) |
+| Usuarios finales (navegador) | No (la API key quedaría expuesta) | Sí |
+| Exponer API on-premises sin abrir puertos | Sí (túnel del Identity Connector) | Depende: APISIX debe publicarse (DMZ, LB, WAF) |
+
+Son compatibles: el Idira API Gateway puede publicar APISIX hacia internet y APISIX aplicar la autorización.
+
+### 9.1 Apache APISIX + plugin `idira-allowed-scopes`
+
+```
+Tercero / usuario ──token Idira──► APISIX
+                                   ├─ openid-connect (2599): firma, exp, iss  → 401
+                                   └─ idira-allowed-scopes (2580): scope ∈ allowed_scopes → 403
+                                         │
+                                         └──► API (solo tráfico autorizado)
+```
+
+- El plugin y su guía de instalación están en [`gateway/plugins/`](gateway/plugins/README.md).
+- Idira publica el discovery de cada app en `{tenant}/{app-id}/.well-known/openid-configuration`. Su `issuer` coincide con el `iss` de los tokens y `jwks_uri` apunta a `/OAuth2/Keys/{app-id}`.
+- El plugin **no** valida firmas: siempre va junto a `openid-connect` en la misma ruta. Si falta, responde `500 misconfigured`.
+
+Ruta de ejemplo (Admin API):
+
+```json
+{
+  "uri": "/api/cuentas/read",
+  "upstream": { "type": "roundrobin", "nodes": { "<backend>:<puerto>": 1 } },
+  "plugins": {
+    "openid-connect": {
+      "client_id": "apisix", "client_secret": "no-se-usa",
+      "discovery": "https://<tenant>.id.cyberark.cloud/<app-id>/.well-known/openid-configuration",
+      "bearer_only": true, "use_jwks": true,
+      "token_signing_alg_values_expected": "RS256"
+    },
+    "idira-allowed-scopes": { "scopes": ["cuentas:read"], "match": "any", "audience": "<GUID aud>" }
+  }
+}
+```
+
+### 9.2 Probar APISIX localmente
+
+`docker-compose.apisix.yml` agrega APISIX 3.11 (standalone) delante de la API. Las rutas se generan desde `.env` y
+`config/endpoints*.json` dentro de un volumen de Docker.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.apisix.yml up -d --build
+# Gateway: http://localhost:9080   ·   API directa: http://localhost:9001
+
+# Matriz de pruebas a través del gateway
+docker compose exec -e TEST_PW='<password>' -e TEST_API_BASE=http://apisix:9080 scope-api python test_service_accounts.py
+```
+
+La salida indica qué capa decidió cada caso: `[APISIX]` para los rechazos del gateway y `[API]` para lo que llegó al backend.
+
+Resultados verificados con tokens reales (APISIX 3.11):
+
+| Caso | Resultado |
+|---|---|
+| 3 cuentas de servicio × 3 rutas | 9/9: 3 × `200` (API) y 6 × `403` (plugin) |
+| Token falsificado con `allowed_scopes` inventado | `401` de `openid-connect` (firma inválida) |
+| Sin token | `401` |
+
+---
+
+## 10. Estructura del repositorio
 
 ```
 ├── docker-compose.yml
+├── docker-compose.apisix.yml   # escenario opcional con Apache APISIX delante de la API
 ├── env.example                 # plantilla de .env
+├── gateway/
+│   ├── render_apisix.py        # genera config.yaml y apisix.yaml de APISIX
+│   └── plugins/
+│       ├── README.md           # instalación y parámetros del plugin
+│       └── apisix/plugins/idira-allowed-scopes.lua
 ├── config/
 │   ├── endpoints.json          # endpoint → scope → rol (genérico)
 │   ├── policy.idira.json       # modo recomendado: la API lee allowed_scopes
@@ -309,7 +393,7 @@ El patrón no depende de esta demo. Para cualquier API que consuma tokens del OA
     ├── app.py                  # dashboard, consola, OAuth (Auth Code + PKCE, Client Credentials), API
     ├── auth.py                 # validación JWT (JWKS / introspección) y evaluación de política
     ├── test_service_accounts.py
-    ├── templates/              # base, dashboard (arquitectura), consola
+    ├── templates/              # base, dashboard (arquitectura), opciones de gateway, consola
     └── static/                 # estilos Idira
 ```
 

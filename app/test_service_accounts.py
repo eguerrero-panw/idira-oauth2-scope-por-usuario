@@ -19,7 +19,8 @@ import requests
 TENANT = os.environ["IDIRA_TENANT_URL"].rstrip("/")
 APP_ID = os.environ["IDIRA_APP_ID"]
 TOKEN_URL = f"{TENANT}/OAuth2/Token/{APP_ID}"
-API = "http://localhost:9001"
+# TEST_API_BASE=http://apisix:9080 para probar a través de APISIX
+API = os.environ.get("TEST_API_BASE", "http://localhost:9001").rstrip("/")
 CONFIG_DIR = os.environ.get("CONFIG_DIR", "/config")
 
 
@@ -83,9 +84,16 @@ def main():
             exp = EXPECTED[user][ep]
             ok = r.status_code == exp
             failures += 0 if ok else 1
-            detail = r.json().get("detail") or r.json().get("decision") if r.headers.get("content-type", "").startswith("application/json") else r.text[:100]
-            print(f"  {'✓' if ok else '✗'} {ep:22} {r.status_code} (esperado {exp}) – {detail}")
-    print(f"\nResultado: {'TODAS LAS PRUEBAS OK' if failures == 0 else f'{failures} fallas'}")
+            try:
+                b = r.json()
+            except ValueError:
+                b = {}
+            detail = b.get("detail") or b.get("decision") or r.text[:100]
+            # Quién decidió: el gateway responde con "gateway": "apisix"; la API responde con su propio motivo
+            capa = "APISIX" if b.get("gateway") == "apisix" else "API"
+            print(f"  {'✓' if ok else '✗'} {ep:22} {r.status_code} (esperado {exp}) [{capa}] – {detail}")
+    print(f"\nDestino: {API}")
+    print(f"Resultado: {'TODAS LAS PRUEBAS OK' if failures == 0 else f'{failures} fallas'}")
 
 
 if __name__ == "__main__":

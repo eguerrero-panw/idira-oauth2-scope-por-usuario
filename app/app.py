@@ -86,6 +86,11 @@ def dashboard():
     )
 
 
+@app.get("/api-gateway")
+def api_gateway():
+    return render_template("api_gateway.html", active="api_gateway", endpoints=ENDPOINTS)
+
+
 # ---------------------------------------------------------------- Consola de pruebas
 def _token_request(data, basic_auth=True):
     """Client Credentials: Idira documenta Authorization Basic.
